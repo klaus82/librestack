@@ -2,13 +2,13 @@
 
 set -eo pipefail
 
-# Build script for LocalStack S3-only Docker image
+# Build script for LibreStack S3-only Docker image
 
-IMAGE_NAME=${IMAGE_NAME:-"localstack/localstack-s3"}
+IMAGE_NAME=${IMAGE_NAME:-"librestack/librestack-s3"}
 IMAGE_TAG=${IMAGE_TAG:-"latest"}
 PLATFORM=${PLATFORM:-$(uname -m | sed 's/x86_64/amd64/' | sed 's/aarch64/arm64/')}
 
-echo "Building LocalStack S3-only Docker image..."
+echo "Building LibreStack S3-only Docker image..."
 echo "Image: $IMAGE_NAME:$IMAGE_TAG"
 echo "Platform: $PLATFORM"
 echo ""
@@ -26,9 +26,9 @@ echo ""
 # Build the image
 DOCKER_BUILDKIT=1 docker build \
   --platform linux/$PLATFORM \
-  --build-arg LOCALSTACK_BUILD_VERSION=$BUILD_VERSION \
-  --build-arg LOCALSTACK_BUILD_GIT_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown") \
-  --build-arg LOCALSTACK_BUILD_DATE=$(date -u +"%Y-%m-%d") \
+  --build-arg LIBRESTACK_BUILD_VERSION=$BUILD_VERSION \
+  --build-arg LIBRESTACK_BUILD_GIT_HASH=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown") \
+  --build-arg LIBRESTACK_BUILD_DATE=$(date -u +"%Y-%m-%d") \
   -t "$IMAGE_NAME:$IMAGE_TAG" \
   -f Dockerfile.s3 \
   .

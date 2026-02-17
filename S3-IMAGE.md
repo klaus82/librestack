@@ -1,6 +1,6 @@
-# LocalStack S3-Only Docker Image
+# LibreStack S3-Only Docker Image
 
-This directory contains a specialized Dockerfile (`Dockerfile.s3`) for building a minimal LocalStack image that only includes the S3 service. This results in a smaller image size and faster startup times.
+This directory contains a specialized Dockerfile (`Dockerfile.s3`) for building a minimal LibreStack image that only includes the S3 service. This results in a smaller image size and faster startup times.
 
 ## 🔨 Building the Image
 
@@ -16,14 +16,14 @@ chmod +x build-s3.sh
 ### Manual Build
 
 ```bash
-docker build -f Dockerfile.s3 -t localstack/localstack-s3:latest .
+docker build -f Dockerfile.s3 -t librestack/librestack-s3:latest .
 ```
 
 ### Custom Build Options
 
 ```bash
 # Specify a custom image name
-IMAGE_NAME=mycompany/localstack-s3 ./build-s3.sh
+IMAGE_NAME=mycompany/librestack-s3 ./build-s3.sh
 
 # Specify a custom tag
 IMAGE_TAG=v1.0.0 ./build-s3.sh
@@ -40,8 +40,8 @@ PLATFORM=amd64 ./build-s3.sh
 docker run -d \
   -p 4566:4566 \
   -e DEBUG=0 \
-  -v ./volume:/var/lib/localstack \
-  localstack/localstack-s3:latest
+  -v ./volume:/var/lib/librestack \
+  librestack/librestack-s3:latest
 ```
 
 ### Using Docker Compose
@@ -94,7 +94,7 @@ aws s3 ls
 
 ## 📊 Image Comparison
 
-The S3-only image has several advantages over the full LocalStack image:
+The S3-only image has several advantages over the full LibreStack image:
 
 | Feature | Full Image | S3-Only Image |
 |---------|-----------|---------------|
@@ -131,7 +131,7 @@ The S3-only image (`Dockerfile.s3`):
 
 Check if the service is ready:
 ```bash
-docker exec localstack-s3 localstack status services
+docker exec librestack-s3 localstack status services
 ```
 
 ### Permission issues with volumes
