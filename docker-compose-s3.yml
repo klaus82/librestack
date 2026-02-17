@@ -1,0 +1,17 @@
+services:
+  librestack-s3:
+    container_name: "${LIBRESTACK_DOCKER_NAME:-librestack-s3}"
+    build:
+      context: .
+      dockerfile: Dockerfile.s3
+    ports:
+      - "127.0.0.1:4566:4566"  # LibreStack Gateway
+    environment:
+      # S3-specific configuration
+      - DEBUG=${DEBUG:-0}
+      - SERVICES=s3
+      - EAGER_SERVICE_LOADING=1
+      - GATEWAY_SERVER=twisted
+      - DNS_ADDRESS=false
+    volumes:
+      - "${LIBRESTACK_VOLUME_DIR:-./volume}:/var/lib/librestack"

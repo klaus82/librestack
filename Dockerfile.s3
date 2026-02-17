@@ -1,0 +1,129 @@
+# base: Stage which installs necessary runtime dependencies (OS packages, filesystem...)
+FROM python:3.13.12-slim-trixie@sha256:3de9a8d7aedbb7984dc18f2dff178a7850f16c1ae7c34ba9d7ecc23d0755e35f AS base
+ARG TARGETARCH
+
+# set workdir
+RUN mkdir -p /opt/code/librestack
+RUN mkdir /opt/code/librestack/localstack-core
+WORKDIR /opt/code/librestack/
+
+# Install runtime OS package dependencies
+RUN --mount=type=cache,target=/var/cache/apt \
+    apt-get update && \
+        # Install dependencies to add additional repos
+        apt-get install -y --no-install-recommends \
+            # Runtime packages (groff-base is necessary for AWS CLI help)
+             ca-certificates curl make openssl
+# TODO: add this if we need the DNS server: iputils-ping iproute2
+
+SHELL [ "/bin/bash", "-c" ]
+
+# create librestack user and filesystem hierarchy, perform some permission fixes
+RUN chmod 777 . && \
+    useradd -ms /bin/bash librestack && \
+    mkdir -p /var/lib/librestack && \
+    chmod -R 777 /var/lib/librestack && \
+    mkdir -p /usr/lib/librestack && \
+    mkdir /tmp/librestack && \
+    chmod -R 777 /tmp/librestack && \
+    touch /tmp/librestack/.marker
+
+# install the entrypoint script
+ADD bin/docker-entrypoint.sh /usr/local/bin/
+# add the shipped hosts file to prevent performance degredation in windows container mode on windows
+# (where hosts file is not mounted) See https://github.com/localstack/localstack/issues/5178
+ADD bin/hosts /etc/hosts
+
+# expose default environment
+# Set edge bind host so librestack can be reached by other containers
+# set library path and default LibreStack hostname
+ENV USER=librestack
+ENV PYTHONUNBUFFERED=1
+
+
+# builder: Stage which installs the dependencies of LibreStack Community
+FROM base AS builder
+ARG TARGETARCH
+
+# Install build dependencies to base
+RUN --mount=type=cache,target=/var/cache/apt \
+    apt-get update && \
+        # Install dependencies to add additional repos
+        apt-get install -y gcc
+
+# upgrade python build tools
+RUN --mount=type=cache,target=/root/.cache \
+    (python3 -m venv .venv && . .venv/bin/activate && pip3 install --upgrade pip wheel setuptools setuptools_scm build)
+
+# add files necessary to install all dependencies
+ADD Makefile pyproject.toml requirements-base-runtime.txt ./
+# add the librestack start scripts (necessary for the installation of the runtime dependencies, i.e. `pip install -e .`)
+ADD bin/localstack-supervisor bin/
+
+# Install dependencies for running the LibreStack base runtime (for S3)
+RUN --mount=type=cache,target=/root/.cache \
+    . .venv/bin/activate && pip3 install -r requirements-base-runtime.txt
+
+# delete the botocore specs for other services (>80mb)
+# TODO: well now it's compressed and it's much lighter: 20mb maybe not worth it
+RUN find .venv/lib/python3.13/site-packages/botocore/data/ -mindepth 1 -maxdepth 1 -type d -not -name s3 -exec rm -rf '{}' \;
+
+
+# final stage: Builds upon base stage and copies resources from builder stages
+FROM base
+COPY --from=builder /opt/code/librestack/.venv /opt/code/librestack/.venv
+# The build version is set in the docker-helper.sh script to be the output of setuptools_scm
+ARG LIBRESTACK_BUILD_VERSION
+
+# add project files necessary to install all dependencies
+ADD Makefile pyproject.toml plux.ini requirements-base-runtime.txt ./
+# add the librestack start scripts (necessary for the installation of the runtime dependencies, i.e. `pip install -e .`)
+ADD bin/localstack-supervisor bin/
+
+# add the code as late as possible
+ADD localstack-core/ /opt/code/librestack/localstack-core
+
+# Install LibreStack Community and generate the version file while doing so
+RUN --mount=type=cache,target=/root/.cache \
+    . .venv/bin/activate && \
+    SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LOCALSTACK_CORE=${LIBRESTACK_BUILD_VERSION} \
+    pip install -e .[base-runtime]
+
+# Generate service catalog cache in static libs dir
+RUN . .venv/bin/activate && python3 -m localstack.aws.spec
+
+# link the python package installer virtual environments into the librestack venv
+RUN echo /var/lib/librestack/lib/python-packages/lib/python3.13/site-packages > librestack-var-python-packages-venv.pth && \
+    mv librestack-var-python-packages-venv.pth .venv/lib/python*/site-packages/
+RUN echo /usr/lib/librestack/python-packages/lib/python3.13/site-packages > librestack-static-python-packages-venv.pth && \
+    mv librestack-static-python-packages-venv.pth .venv/lib/python*/site-packages/
+
+# expose edge service and debugpy
+EXPOSE 4566 5678
+
+HEALTHCHECK --interval=10s --start-period=15s --retries=5 --timeout=10s CMD /opt/code/librestack/.venv/bin/localstack status services --format=json
+
+# default volume directory
+VOLUME /var/lib/librestack
+
+# mark the image version
+RUN touch /usr/lib/librestack/.s3-version
+
+LABEL authors="LibreStack Contributors"
+LABEL maintainer="LibreStack Team"
+LABEL description="LibreStack S3 Docker image"
+
+# Add the build date and git hash at last (changes everytime)
+ARG LIBRESTACK_BUILD_DATE
+ARG LIBRESTACK_BUILD_GIT_HASH
+ENV LIBRESTACK_BUILD_DATE=${LIBRESTACK_BUILD_DATE}
+ENV LIBRESTACK_BUILD_GIT_HASH=${LIBRESTACK_BUILD_GIT_HASH}
+ENV LIBRESTACK_BUILD_VERSION=${LIBRESTACK_BUILD_VERSION}
+ENV EAGER_SERVICE_LOADING=1
+ENV SERVICES=s3
+ENV GATEWAY_SERVER=twisted
+# TODO: do we need DNS for the S3 image?
+ENV DNS_ADDRESS=false
+
+# define command at startup
+ENTRYPOINT ["docker-entrypoint.sh"]
