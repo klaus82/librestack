@@ -76,3 +76,9 @@ gen/
 
 # setuptools_scm version.py
 */*/version.py
+
+# minimal-s3 branch specific
+README.md.backup
+*.backup
+s3-data/
+.test_durations

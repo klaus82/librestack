@@ -1,0 +1,100 @@
+name: Sync minimal-s3 Branch
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      # Trigger only when files in the manifest are modified
+      - 'Dockerfile.s3'
+      - 'docker-compose-s3.yml'
+      - 'build-s3.sh'
+      - 'requirements-base-runtime.txt'
+      - 'requirements-basic.txt'
+      - 'localstack-core/localstack/**'
+      - 'bin/**'
+      - 'pyproject.toml'
+      - 'MANIFEST.in'
+      - 'Makefile'
+      - 'README.md'
+      - 'LICENSE.txt'
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Specific commit to sync (optional)'
+        required: false
+      source_branch:
+        description: 'Source branch'
+        required: false
+        default: 'main'
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Fetch all history for cherry-picking
+          ref: minimal-s3
+      
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+      
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+      
+      - name: Sync commits
+        id: sync
+        env:
+          SOURCE_BRANCH: ${{ github.event.inputs.source_branch || 'main' }}
+          COMMIT: ${{ github.event.inputs.commit }}
+        run: |
+          echo "Starting sync from $SOURCE_BRANCH to minimal-s3..."
+          
+          # Run sync script
+          if [ -n "$COMMIT" ]; then
+            bash scripts/minimal-s3/sync_branch.sh --commit "$COMMIT" --source "$SOURCE_BRANCH" --verbose
+          else
+            bash scripts/minimal-s3/sync_branch.sh --source "$SOURCE_BRANCH" --verbose
+          fi
+          
+          # Check if there are new commits
+          if git log minimal-s3..HEAD --oneline | grep -q .; then
+            echo "has_changes=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_changes=false" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Push changes
+        if: steps.sync.outputs.has_changes == 'true'
+        run: |
+          echo "Pushing synced commits to minimal-s3..."
+          git push origin minimal-s3
+      
+      - name: Verify build
+        if: steps.sync.outputs.has_changes == 'true'
+        run: |
+          echo "Verifying S3 Docker image can still be built..."
+          docker build -f Dockerfile.s3 -t librestack-s3-test .
+          echo "✓ Build successful"
+      
+      - name: Report
+        if: always()
+        run: |
+          echo "## Sync Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "${{ steps.sync.outputs.has_changes }}" == "true" ]; then
+            echo "✓ Successfully synced commits from ${{ github.event.inputs.source_branch || 'main' }} to minimal-s3" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "### Synced Commits:" >> $GITHUB_STEP_SUMMARY
+            git log --oneline -n 10 >> $GITHUB_STEP_SUMMARY
+          else
+            echo "ℹ️ No new commits to sync" >> $GITHUB_STEP_SUMMARY
+          fi
