@@ -89,6 +89,9 @@ RUN --mount=type=cache,target=/root/.cache \
     SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LOCALSTACK_CORE=${LIBRESTACK_BUILD_VERSION} \
     pip install -e .[base-runtime]
 
+# Create the directory for service catalog cache (needed when running in host mode during build)
+RUN mkdir -p localstack-core/.filesystem/usr/lib/localstack
+
 # Generate service catalog cache in static libs dir
 RUN . .venv/bin/activate && python3 -m localstack.aws.spec
 
